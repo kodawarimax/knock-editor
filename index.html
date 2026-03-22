@@ -1,0 +1,1277 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>knock vol.231 エディタ — まき福祉会</title>
+<style>
+/* ============================================================
+   CSS 変数・リセット
+   ============================================================ */
+:root {
+  --green-dark:  #2E7D32;
+  --orange:      #FF9600;
+  --green-light: #E8F5E9;
+  --cream:       #FFFBF0;
+  --white:       #FFFFFF;
+  --text:        #333333;
+  --border:      #CCCCCC;
+
+  /* A3横: 420mm × 297mm */
+  --page-w: 420mm;
+  --page-h: 297mm;
+  --scale:  0.63;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: #E0E0E0;
+  font-family: "Yu Gothic", "游ゴシック", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ============================================================
+   ツールバー（印刷時非表示）
+   ============================================================ */
+#toolbar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 1000;
+  background: #1A1A1A; color: white;
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 16px; height: 50px;
+}
+#toolbar h1 { font-size: 14px; font-weight: bold; margin-right: auto; }
+#toolbar .page-nav { display: flex; align-items: center; gap: 8px; }
+#toolbar button {
+  background: #444; color: white; border: none; border-radius: 4px;
+  padding: 5px 12px; cursor: pointer; font-size: 13px;
+  transition: background 0.2s;
+}
+#toolbar button:hover { background: var(--orange); }
+#toolbar button.active { background: var(--green-dark); }
+#toolbar .page-indicator {
+  font-size: 13px; min-width: 60px; text-align: center;
+}
+.btn-print {
+  background: var(--green-dark) !important;
+  margin-left: 8px;
+}
+.hint {
+  font-size: 11px; color: #AAA;
+}
+
+/* ============================================================
+   ページコンテナ
+   ============================================================ */
+#editor-wrap {
+  margin-top: 50px;
+  display: flex; flex-direction: column; align-items: center;
+  padding: 20px;
+}
+
+.page-container {
+  display: none;
+  width: calc(var(--page-w) * var(--scale));
+  height: calc(var(--page-h) * var(--scale));
+  overflow: hidden;
+  box-shadow: 0 4px 24px rgba(0,0,0,0.3);
+  border-radius: 2px;
+}
+.page-container.active { display: block; }
+
+.page {
+  width: var(--page-w);
+  height: var(--page-h);
+  transform: scale(var(--scale));
+  transform-origin: top left;
+  background: var(--cream);
+  position: relative;
+  overflow: hidden;
+}
+
+/* ============================================================
+   共通パーツ
+   ============================================================ */
+/* 写真フレーム */
+.photo {
+  background: var(--green-light);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  border-radius: 6px;
+  cursor: pointer;
+  position: absolute;
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+  transition: opacity 0.2s;
+}
+.photo:hover { opacity: 0.9; }
+.photo::after {
+  content: "📷 クリックして写真を差し替え";
+  position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%);
+  background: rgba(0,0,0,0.55); color: white;
+  font-size: 9px; padding: 3px 8px; border-radius: 10px;
+  white-space: nowrap; pointer-events: none;
+}
+.photo.has-image::after { display: none; }
+.photo-placeholder {
+  color: #999; font-size: 11px; text-align: center;
+  pointer-events: none;
+}
+
+/* 楕円写真フレーム */
+.photo-oval {
+  border-radius: 50% !important;
+}
+
+/* テキストフレーム */
+.tf {
+  position: absolute;
+  cursor: text;
+  outline: none;
+  min-height: 16px;
+  line-height: 1.6;
+}
+.tf:focus { box-shadow: 0 0 0 2px var(--orange) inset; }
+.tf:hover { box-shadow: 0 0 0 1px rgba(255,150,0,0.4) inset; }
+
+/* セクションヘッダーバー */
+.section-bar {
+  background: var(--green-dark); color: white;
+  position: absolute;
+  display: flex; align-items: center; padding: 0 10px;
+  font-weight: bold; font-size: 12px; letter-spacing: 0.1em;
+}
+
+/* カラー矩形 */
+.rect { position: absolute; }
+
+/* 罫線 */
+.rule { position: absolute; background: var(--orange); }
+
+/* ============================================================
+   P1: 表紙
+   ============================================================ */
+#p1 .page { background: var(--cream); }
+
+/* ============================================================
+   印刷スタイル
+   ============================================================ */
+@media print {
+  * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  body { background: white; }
+  #toolbar { display: none !important; }
+  #editor-wrap { margin-top: 0; padding: 0; }
+  .page-container { display: block !important; width: var(--page-w); height: var(--page-h); box-shadow: none; page-break-after: always; }
+  .page { transform: none !important; }
+  @page { size: A3 landscape; margin: 0; }
+}
+</style>
+<!-- LZ-String v1.5.0 (MIT) — URL状態共有に使用 -->
+<script>var LZString=function(){var r=String.fromCharCode,n="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-$",e={};function t(r,o){if(!e[r]){e[r]={};for(var n=0;n<r.length;n++)e[r][r.charAt(n)]=n}return e[r][o]}var i={compressToEncodedURIComponent:function(r){return null==r?"":i._compress(r,6,function(r){return n.charAt(r)})},decompressFromEncodedURIComponent:function(r){return null==r?"":""==r?null:(r=r.replace(/ /g,"+"),i._decompress(r.length,32,function(o){return t(n,r.charAt(o))}))},_compress:function(r,o,n){if(null==r)return"";var e,t,i,s={},u={},a="",p="",c="",l=2,f=3,h=2,d=[],m=0,v=0;for(i=0;i<r.length;i+=1)if(a=r.charAt(i),Object.prototype.hasOwnProperty.call(s,a)||(s[a]=f++,u[a]=!0),p=c+a,Object.prototype.hasOwnProperty.call(s,p))c=p;else{if(Object.prototype.hasOwnProperty.call(u,c)){if(c.charCodeAt(0)<256){for(e=0;e<h;e++)m<<=1,v==o-1?(v=0,d.push(n(m)),m=0):v++;for(t=c.charCodeAt(0),e=0;e<8;e++)m=m<<1|1&t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t>>=1}else{for(t=1,e=0;e<h;e++)m=m<<1|t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t=0;for(t=c.charCodeAt(0),e=0;e<16;e++)m=m<<1|1&t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t>>=1}0==--l&&(l=Math.pow(2,h),h++),delete u[c]}else for(t=s[c],e=0;e<h;e++)m=m<<1|1&t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t>>=1;0==--l&&(l=Math.pow(2,h),h++),s[p]=f++,c=String(a)}if(""!==c){if(Object.prototype.hasOwnProperty.call(u,c)){if(c.charCodeAt(0)<256){for(e=0;e<h;e++)m<<=1,v==o-1?(v=0,d.push(n(m)),m=0):v++;for(t=c.charCodeAt(0),e=0;e<8;e++)m=m<<1|1&t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t>>=1}else{for(t=1,e=0;e<h;e++)m=m<<1|t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t=0;for(t=c.charCodeAt(0),e=0;e<16;e++)m=m<<1|1&t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t>>=1}0==--l&&(l=Math.pow(2,h),h++),delete u[c]}else for(t=s[c],e=0;e<h;e++)m=m<<1|1&t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t>>=1;0==--l&&(l=Math.pow(2,h),h++)}for(t=2,e=0;e<h;e++)m=m<<1|1&t,v==o-1?(v=0,d.push(n(m)),m=0):v++,t>>=1;for(;;){if(m<<=1,v==o-1){d.push(n(m));break}v++}return d.join("")},_decompress:function(o,n,e){var t,i,s,u,a,p,c,l=[],f=4,h=4,d=3,m="",v=[],g={val:e(0),position:n,index:1};for(t=0;t<3;t+=1)l[t]=t;for(s=0,a=Math.pow(2,2),p=1;p!=a;)u=g.val&g.position,g.position>>=1,0==g.position&&(g.position=n,g.val=e(g.index++)),s|=(u>0?1:0)*p,p<<=1;switch(s){case 0:for(s=0,a=Math.pow(2,8),p=1;p!=a;)u=g.val&g.position,g.position>>=1,0==g.position&&(g.position=n,g.val=e(g.index++)),s|=(u>0?1:0)*p,p<<=1;c=r(s);break;case 1:for(s=0,a=Math.pow(2,16),p=1;p!=a;)u=g.val&g.position,g.position>>=1,0==g.position&&(g.position=n,g.val=e(g.index++)),s|=(u>0?1:0)*p,p<<=1;c=r(s);break;case 2:return""}for(l[3]=c,i=c,v.push(c);;){if(g.index>o)return"";for(s=0,a=Math.pow(2,d),p=1;p!=a;)u=g.val&g.position,g.position>>=1,0==g.position&&(g.position=n,g.val=e(g.index++)),s|=(u>0?1:0)*p,p<<=1;switch(c=s){case 0:for(s=0,a=Math.pow(2,8),p=1;p!=a;)u=g.val&g.position,g.position>>=1,0==g.position&&(g.position=n,g.val=e(g.index++)),s|=(u>0?1:0)*p,p<<=1;l[h++]=r(s),c=h-1,f--;break;case 1:for(s=0,a=Math.pow(2,16),p=1;p!=a;)u=g.val&g.position,g.position>>=1,0==g.position&&(g.position=n,g.val=e(g.index++)),s|=(u>0?1:0)*p,p<<=1;l[h++]=r(s),c=h-1,f--;break;case 2:return v.join("")}if(0==f&&(f=Math.pow(2,d),d++),l[c])m=l[c];else{if(c!==h)return null;m=i+i.charAt(0)}v.push(m),l[h++]=i+m.charAt(0),i=m,0==--f&&(f=Math.pow(2,d),d++)}}};return i}();</script>
+</head>
+<body>
+
+<!-- ツールバー -->
+<div id="toolbar">
+  <h1>✎ knock vol.231 エディタ — まき福祉会</h1>
+  <span class="hint">テキストをクリックして編集 / 写真をクリックして差し替え</span>
+  <div class="page-nav">
+    <button onclick="prevPage()">◀ 前</button>
+    <span class="page-indicator" id="page-indicator">1 / 8</span>
+    <button onclick="nextPage()">次 ▶</button>
+  </div>
+  <div id="page-tabs" style="display:flex;gap:4px;">
+    <button onclick="goPage(1)" id="tab1" class="active">P1</button>
+    <button onclick="goPage(2)" id="tab2">P2</button>
+    <button onclick="goPage(3)" id="tab3">P3</button>
+    <button onclick="goPage(4)" id="tab4">P4</button>
+    <button onclick="goPage(5)" id="tab5">P5</button>
+    <button onclick="goPage(6)" id="tab6">P6</button>
+    <button onclick="goPage(7)" id="tab7">P7</button>
+    <button onclick="goPage(8)" id="tab8">P8</button>
+  </div>
+  <button onclick="shareURL()" style="background:#00695C;">🔗 URLで共有</button>
+  <button class="btn-print" onclick="window.print()">🖨 PDF出力</button>
+  <button onclick="exportHTML()" style="background:#1565C0;">📥 HTML書き出し</button>
+  <button onclick="resetEdits()" style="background:#555;">🔄 リセット</button>
+  <span id="save-indicator" style="font-size:11px;color:#aaa;min-width:140px;"></span>
+</div>
+
+<div id="editor-wrap">
+
+<!-- ================================================================
+  P1: 表紙
+================================================================ -->
+<div class="page-container active" id="pc1">
+<div class="page" id="p1">
+  <!-- 左帯（ダークグリーン） -->
+  <div class="rect" style="left:0;top:0;width:105mm;height:297mm;background:var(--green-dark);"></div>
+
+  <!-- 誌名 ] knock [ -->
+  <div class="tf" contenteditable="true"
+    style="left:5mm;top:18mm;width:95mm;
+           font-size:38px;font-weight:bold;color:white;letter-spacing:2px;">
+    ] knock [
+  </div>
+
+  <!-- vol番号・年号 -->
+  <div class="tf" contenteditable="true"
+    style="left:5mm;top:52mm;width:95mm;font-size:12px;color:rgba(255,255,255,0.85);">
+    vol.231 &nbsp; 2025 Autumn
+  </div>
+
+  <!-- キャッチコピー -->
+  <div class="tf" contenteditable="true"
+    style="left:5mm;top:68mm;width:95mm;font-size:16px;font-weight:bold;color:white;line-height:1.5;">
+    変化を楽しむ
+  </div>
+
+  <!-- サブタイトル -->
+  <div class="tf" contenteditable="true"
+    style="left:5mm;top:82mm;width:95mm;font-size:10px;color:rgba(255,255,255,0.8);line-height:1.6;">
+    今号のテーマについての<br>一言コメントをここに入力してください。
+  </div>
+
+  <!-- オレンジのアクセントライン -->
+  <div class="rule" style="left:5mm;top:115mm;width:90mm;height:1.5mm;background:var(--orange);"></div>
+
+  <!-- 特集タイトル -->
+  <div class="tf" contenteditable="true"
+    style="left:5mm;top:120mm;width:95mm;font-size:11px;color:white;line-height:1.7;">
+    特集・今号の内容紹介<br>ここに特集の概要を入力してください。<br>2〜3行程度の紹介文。
+  </div>
+
+  <!-- まき福祉会ロゴ -->
+  <div class="tf" contenteditable="true"
+    style="left:5mm;bottom:10mm;top:270mm;width:95mm;font-size:9px;color:rgba(255,255,255,0.7);">
+    社会福祉法人 まき福祉会
+  </div>
+
+  <!-- メイン写真（右） -->
+  <div class="photo" id="p1-main-photo"
+    style="left:103mm;top:0;width:317mm;height:297mm;border-radius:0;"
+    onclick="uploadPhoto(this)">
+    <div class="photo-placeholder">
+      <div style="font-size:36px;margin-bottom:8px;">📷</div>
+      <div>表紙メイン写真<br>（人物・施設風景など）</div>
+    </div>
+  </div>
+
+  <!-- 写真に重ねる白抜きテキスト -->
+  <div class="tf" contenteditable="true"
+    style="left:120mm;bottom:20mm;top:240mm;width:160mm;
+           font-size:28px;font-weight:bold;color:white;
+           text-shadow:2px 2px 6px rgba(0,0,0,0.5);">
+    変化を楽しむ
+  </div>
+
+  <!-- ページ番号 -->
+  <div class="rect" style="right:5mm;bottom:6mm;top:284mm;left:405mm;width:10mm;height:10mm;background:var(--green-dark);border-radius:50%;display:flex;align-items:center;justify-content:center;">
+    <span style="color:white;font-size:9px;font-weight:bold;position:absolute;left:406mm;top:286mm;">1</span>
+  </div>
+</div>
+</div>
+
+<!-- ================================================================
+  P2: 料理集
+================================================================ -->
+<div class="page-container" id="pc2">
+<div class="page" id="p2" style="background:white;">
+
+  <!-- セクションヘッダー -->
+  <div class="section-bar" style="left:0;top:0;width:420mm;height:10mm;">
+    <span class="tf" contenteditable="true" style="color:white;font-size:12px;">料 理 集</span>
+  </div>
+
+  <!-- === 左ページ（料理レシピ） === -->
+  <!-- メイン料理写真 -->
+  <div class="photo" onclick="uploadPhoto(this)"
+    style="left:5mm;top:13mm;width:130mm;height:80mm;">
+    <div class="photo-placeholder"><div style="font-size:24px">🍱</div><div>料理メイン写真</div></div>
+  </div>
+
+  <!-- 調理者ポートレート（楕円・重なり） -->
+  <div class="photo photo-oval" onclick="uploadPhoto(this)"
+    style="left:105mm;top:65mm;width:30mm;height:35mm;border:3px solid white;">
+    <div class="photo-placeholder" style="font-size:8px">調理者</div>
+  </div>
+
+  <!-- レシピタイトル -->
+  <div class="tf" contenteditable="true"
+    style="left:5mm;top:96mm;width:138mm;
+           font-size:16px;font-weight:bold;color:var(--green-dark);">
+    今月のレシピタイトル
+  </div>
+
+  <!-- サブタイトル -->
+  <div class="tf" contenteditable="true"
+    style="left:5mm;top:108mm;width:138mm;font-size:10px;color:#666;">
+    〜季節の食材を使った体に優しいレシピ〜
+  </div>
+
+  <!-- レシピ本文（3カラム） -->
+  <div style="position:absolute;left:5mm;top:116mm;width:138mm;display:grid;grid-template-columns:1fr 1fr 1fr;gap:3mm;">
+    <div class="tf" contenteditable="true"
+      style="position:relative;font-size:8px;line-height:1.6;color:var(--text);">
+      【材料】（4人分）<br>
+      ・材料A　100g<br>
+      ・材料B　適量<br>
+      ・材料C　少々<br>
+      ・調味料D　大さじ2<br>
+      ・調味料E　小さじ1
+    </div>
+    <div class="tf" contenteditable="true"
+      style="position:relative;font-size:8px;line-height:1.6;color:var(--text);">
+      【作り方①②】<br>
+      1. 材料を下準備します。<br>
+      2. 鍋に油を熱します。<br>
+      3. 材料を炒めます。<br>
+      4. 調味料を加えます。
+    </div>
+    <div class="tf" contenteditable="true"
+      style="position:relative;font-size:8px;line-height:1.6;color:var(--text);">
+      【作り方③④】<br>
+      5. 煮立ったら弱火に。<br>
+      6. 10分ほど煮込む。<br>
+      7. 器に盛り付けて<br>　 完成です。
+    </div>
+  </div>
+
+  <!-- 栄養士アドバイス枠 -->
+  <div class="rect"
+    style="left:5mm;top:171mm;width:138mm;height:24mm;
+           background:var(--green-light);border:1px solid var(--green-dark);border-radius:4px;">
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:7mm;top:172mm;width:134mm;font-size:8px;line-height:1.6;color:var(--text);">
+    <b>栄養士からのアドバイス</b><br>
+    バランスの良い食事を心がけましょう。旬の食材を使うことで栄養価も高まります。
+    季節の野菜を積極的に取り入れることをお勧めします。
+  </div>
+
+  <!-- 編集後記 -->
+  <div class="tf" contenteditable="true"
+    style="left:5mm;top:198mm;width:138mm;font-size:8px;color:#666;line-height:1.6;">
+    今月の一言 ─ 編集後記テキストをここに入力してください。
+  </div>
+
+  <!-- === 右ページ（記事） === -->
+  <!-- 右ページ上部 写真 -->
+  <div class="photo" onclick="uploadPhoto(this)"
+    style="left:147mm;top:13mm;width:268mm;height:90mm;border-radius:6px;">
+    <div class="photo-placeholder"><div style="font-size:24px">📸</div><div>特集写真・活動写真</div></div>
+  </div>
+
+  <!-- 記事タイトル -->
+  <div class="tf" contenteditable="true"
+    style="left:147mm;top:107mm;width:268mm;
+           font-size:18px;font-weight:bold;color:var(--text);">
+    特集・今号の記事タイトル
+  </div>
+
+  <!-- 記事リード -->
+  <div class="tf" contenteditable="true"
+    style="left:147mm;top:122mm;width:268mm;
+           font-size:10px;font-weight:bold;color:var(--green-dark);">
+    ここにリードコピーを入力してください。
+  </div>
+
+  <!-- 記事本文（2カラム） -->
+  <div style="position:absolute;left:147mm;top:132mm;width:268mm;display:grid;grid-template-columns:1fr 1fr;gap:5mm;">
+    <div class="tf" contenteditable="true"
+      style="position:relative;font-size:8.5px;line-height:1.7;color:var(--text);">
+      記事本文の1カラム目をここに入力してください。施設の活動や取り組み、利用者様のエピソードなどを記載します。写真や数字を交えながら読みやすい文章を心がけてください。
+    </div>
+    <div class="tf" contenteditable="true"
+      style="position:relative;font-size:8.5px;line-height:1.7;color:var(--text);">
+      記事本文の2カラム目をここに入力してください。続きの内容や関連情報、コメントなどを記載します。
+    </div>
+  </div>
+
+  <!-- 右ページ下部 小写真2枚 -->
+  <div class="photo" onclick="uploadPhoto(this)"
+    style="left:147mm;top:210mm;width:130mm;height:75mm;border-radius:6px;">
+    <div class="photo-placeholder"><div>サブ写真①</div></div>
+  </div>
+  <div class="photo" onclick="uploadPhoto(this)"
+    style="left:281mm;top:210mm;width:134mm;height:75mm;border-radius:6px;">
+    <div class="photo-placeholder"><div>サブ写真②</div></div>
+  </div>
+</div>
+</div>
+
+<!-- ================================================================
+  P3: インタビュー
+================================================================ -->
+<div class="page-container" id="pc3">
+<div class="page" id="p3" style="background:white;">
+
+  <!-- ヘッダー -->
+  <div class="section-bar" style="left:0;top:0;width:420mm;height:10mm;">
+    <span class="tf" contenteditable="true" style="color:white;font-size:12px;">インタビュー  INTERVIEW</span>
+  </div>
+
+  <!-- インタビュー写真 -->
+  <div class="photo" onclick="uploadPhoto(this)"
+    style="left:5mm;top:13mm;width:90mm;height:110mm;border-radius:8px;">
+    <div class="photo-placeholder"><div style="font-size:24px">👤</div><div>インタビュー<br>対象者写真</div></div>
+  </div>
+
+  <!-- 名前・肩書き -->
+  <div class="tf" contenteditable="true"
+    style="left:98mm;top:13mm;width:108mm;font-size:15px;font-weight:bold;color:var(--text);">
+    氏　名（ふりがな）
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:98mm;top:26mm;width:108mm;font-size:10px;color:var(--green-dark);">
+    肩書き・職種・担当業務
+  </div>
+
+  <!-- Q&A形式 -->
+  <div style="position:absolute;left:98mm;top:42mm;width:108mm;">
+    <div class="tf" contenteditable="true"
+      style="position:relative;font-size:9px;font-weight:bold;color:var(--green-dark);line-height:1.5;margin-bottom:2mm;">
+      Q. 活動を始めたきっかけを教えてください。
+    </div>
+    <div class="tf" contenteditable="true"
+      style="position:relative;font-size:8.5px;color:var(--text);line-height:1.6;margin-bottom:4mm;">
+      A. インタビュー回答テキストをここに入力してください。利用者様や地域との関わりについて詳しく記述できます。
+    </div>
+    <div class="tf" contenteditable="true"
+      style="position:relative;font-size:9px;font-weight:bold;color:var(--green-dark);line-height:1.5;margin-bottom:2mm;">
+      Q. 仕事のやりがいを感じる瞬間はどんな時ですか？
+    </div>
+    <div class="tf" contenteditable="true"
+      style="position:relative;font-size:8.5px;color:var(--text);line-height:1.6;margin-bottom:4mm;">
+      A. やりがいについての回答をここに入力してください。具体的なエピソードを交えると読みやすくなります。
+    </div>
+    <div class="tf" contenteditable="true"
+      style="position:relative;font-size:9px;font-weight:bold;color:var(--green-dark);line-height:1.5;margin-bottom:2mm;">
+      Q. 今後の目標・展望について教えてください。
+    </div>
+    <div class="tf" contenteditable="true"
+      style="position:relative;font-size:8.5px;color:var(--text);line-height:1.6;">
+      A. 今後の展望についての回答をここに入力します。地域への貢献や利用者様への想いなどを記載します。
+    </div>
+  </div>
+
+  <!-- 下部本文 -->
+  <div class="tf" contenteditable="true"
+    style="left:5mm;top:128mm;width:200mm;font-size:8px;line-height:1.7;color:var(--text);">
+    インタビュー補足テキストをここに入力してください。対象者のプロフィールや業務内容、施設での取り組みなど詳しい背景を記述できます。
+  </div>
+
+  <!-- ページ中央の仕切り線 -->
+  <div class="rule" style="left:209mm;top:13mm;width:1mm;height:270mm;background:var(--border);"></div>
+
+  <!-- === 右ページ: 在宅サービス === -->
+  <!-- 右ページヘッダー -->
+  <div class="rect"
+    style="left:212mm;top:13mm;width:203mm;height:12mm;background:var(--orange);border-radius:3px;display:flex;align-items:center;">
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:215mm;top:13.5mm;width:197mm;font-size:12px;font-weight:bold;color:white;">
+    在宅サービス案内  HOME CARE
+  </div>
+
+  <!-- サービス項目 -->
+  <div id="services" style="position:absolute;left:212mm;top:29mm;width:203mm;">
+    <!-- 訪問介護 -->
+    <div style="display:flex;align-items:flex-start;margin-bottom:8mm;">
+      <div class="rect"
+        style="position:relative;width:14mm;height:14mm;min-width:14mm;background:var(--green-dark);border-radius:50%;display:flex;align-items:center;justify-content:center;margin-right:4mm;">
+        <span style="color:white;font-size:8px;font-weight:bold;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);">訪問</span>
+      </div>
+      <div class="tf" contenteditable="true" style="position:relative;font-size:8.5px;line-height:1.6;color:var(--text);">
+        <b>訪問介護</b><br>
+        ヘルパーがご自宅に訪問し、身体介護や生活援助を提供します。
+        一人ひとりに合わせたサービスを心がけています。
+      </div>
+    </div>
+    <!-- デイサービス -->
+    <div style="display:flex;align-items:flex-start;margin-bottom:8mm;">
+      <div class="rect"
+        style="position:relative;width:14mm;height:14mm;min-width:14mm;background:var(--orange);border-radius:50%;display:flex;align-items:center;justify-content:center;margin-right:4mm;">
+        <span style="color:white;font-size:8px;font-weight:bold;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);">デイ</span>
+      </div>
+      <div class="tf" contenteditable="true" style="position:relative;font-size:8.5px;line-height:1.6;color:var(--text);">
+        <b>デイサービス</b><br>
+        日中に施設へ通い、リハビリや入浴、食事などのサービスを受けていただけます。
+        仲間との交流の場としてもご活用いただけます。
+      </div>
+    </div>
+    <!-- ショートステイ -->
+    <div style="display:flex;align-items:flex-start;margin-bottom:8mm;">
+      <div class="rect"
+        style="position:relative;width:14mm;height:14mm;min-width:14mm;background:var(--green-dark);border-radius:50%;display:flex;align-items:center;justify-content:center;margin-right:4mm;">
+        <span style="color:white;font-size:8px;font-weight:bold;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);">短期</span>
+      </div>
+      <div class="tf" contenteditable="true" style="position:relative;font-size:8.5px;line-height:1.6;color:var(--text);">
+        <b>ショートステイ</b><br>
+        介護者の休養や急な用事の際に、短期間施設に宿泊して介護を受けられます。
+      </div>
+    </div>
+    <!-- 居宅介護支援 -->
+    <div style="display:flex;align-items:flex-start;">
+      <div class="rect"
+        style="position:relative;width:14mm;height:14mm;min-width:14mm;background:var(--orange);border-radius:50%;display:flex;align-items:center;justify-content:center;margin-right:4mm;">
+        <span style="color:white;font-size:8px;font-weight:bold;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);">相談</span>
+      </div>
+      <div class="tf" contenteditable="true" style="position:relative;font-size:8.5px;line-height:1.6;color:var(--text);">
+        <b>居宅介護支援（ケアマネジメント）</b><br>
+        ケアマネジャーがご利用者様・ご家族と相談しながら、適切なケアプランを作成します。
+      </div>
+    </div>
+  </div>
+
+  <!-- お問い合わせ -->
+  <div class="rect"
+    style="left:212mm;top:255mm;width:203mm;height:28mm;background:var(--green-light);border:1px solid var(--green-dark);border-radius:4px;">
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:215mm;top:256mm;width:197mm;font-size:9px;line-height:1.8;color:var(--text);">
+    <b>お問い合わせ</b><br>
+    TEL: 000-000-0000（受付: 平日 9:00〜17:00）<br>
+    まき福祉会 相談窓口 / 担当: 相談員 〇〇
+  </div>
+</div>
+</div>
+
+<!-- ================================================================
+  P4: 施設紹介 + 活動報告
+================================================================ -->
+<div class="page-container" id="pc4">
+<div class="page" id="p4" style="background:white;">
+
+  <div class="section-bar" style="left:0;top:0;width:420mm;height:10mm;">
+    <span class="tf" contenteditable="true" style="color:white;font-size:12px;">施設紹介  FACILITY</span>
+  </div>
+
+  <!-- 施設写真3枚グリッド -->
+  <div class="photo" onclick="uploadPhoto(this)"
+    style="left:5mm;top:13mm;width:63mm;height:50mm;border-radius:4px;">
+    <div class="photo-placeholder"><div>施設外観</div></div>
+  </div>
+  <div class="photo" onclick="uploadPhoto(this)"
+    style="left:71mm;top:13mm;width:63mm;height:50mm;border-radius:4px;">
+    <div class="photo-placeholder"><div>ホール・食堂</div></div>
+  </div>
+  <div class="photo" onclick="uploadPhoto(this)"
+    style="left:137mm;top:13mm;width:63mm;height:50mm;border-radius:4px;">
+    <div class="photo-placeholder"><div>個室・居室</div></div>
+  </div>
+
+  <!-- 施設説明 -->
+  <div class="tf" contenteditable="true"
+    style="left:5mm;top:66mm;width:198mm;font-size:14px;font-weight:bold;color:var(--green-dark);">
+    施設名称
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:5mm;top:77mm;width:198mm;font-size:8.5px;line-height:1.7;color:var(--text);">
+    施設の概要テキストをここに入力してください。設備や特徴、サービス内容などを記載します。<br>
+    所在地: 〒000-0000 住所テキスト<br>
+    電話: 000-000-0000　定員: 00名　開設: 0000年
+  </div>
+
+  <!-- アクセスマップ枠 -->
+  <div class="photo" onclick="uploadPhoto(this)"
+    style="left:5mm;top:110mm;width:198mm;height:60mm;border-radius:4px;background:var(--cream);">
+    <div class="photo-placeholder"><div style="font-size:20px">🗺</div><div>アクセスマップ<br>（地図画像を差し替え）</div></div>
+  </div>
+
+  <!-- 施設一覧テーブル -->
+  <div class="tf" contenteditable="true"
+    style="left:5mm;top:173mm;width:198mm;font-size:8px;line-height:1.7;color:var(--text);">
+    ■ 施設一覧<br>
+    〇〇ホーム（特別養護老人ホーム）　定員 50名<br>
+    〇〇デイサービス（通所介護）　定員 20名/日<br>
+    〇〇在宅介護支援センター
+  </div>
+
+  <!-- ページ中央の仕切り線 -->
+  <div class="rule" style="left:209mm;top:13mm;width:1mm;height:270mm;background:var(--border);"></div>
+
+  <!-- === 右ページ: 活動報告 === -->
+  <div class="rect"
+    style="left:212mm;top:13mm;width:203mm;height:12mm;background:var(--orange);border-radius:3px;">
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:215mm;top:13.5mm;width:197mm;font-size:12px;font-weight:bold;color:white;">
+    活動報告  ACTIVITIES
+  </div>
+
+  <!-- 活動写真（大） -->
+  <div class="photo" onclick="uploadPhoto(this)"
+    style="left:212mm;top:29mm;width:203mm;height:85mm;border-radius:6px;">
+    <div class="photo-placeholder"><div style="font-size:24px">🎉</div><div>活動写真メイン</div></div>
+  </div>
+
+  <!-- 活動テキスト -->
+  <div class="tf" contenteditable="true"
+    style="left:212mm;top:118mm;width:203mm;font-size:14px;font-weight:bold;color:var(--green-dark);">
+    今月の活動レポート
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:212mm;top:130mm;width:203mm;font-size:8.5px;line-height:1.7;color:var(--text);">
+    活動報告テキストをここに入力してください。イベントや取り組みについて詳しく紹介します。
+    参加者の様子や感想なども記載するとより伝わりやすくなります。
+  </div>
+
+  <!-- 活動小写真2枚 -->
+  <div class="photo" onclick="uploadPhoto(this)"
+    style="left:212mm;top:185mm;width:98mm;height:60mm;border-radius:4px;">
+    <div class="photo-placeholder"><div>活動写真②</div></div>
+  </div>
+  <div class="photo" onclick="uploadPhoto(this)"
+    style="left:314mm;top:185mm;width:101mm;height:60mm;border-radius:4px;">
+    <div class="photo-placeholder"><div>活動写真③</div></div>
+  </div>
+
+  <!-- 活動テキスト下段 -->
+  <div class="tf" contenteditable="true"
+    style="left:212mm;top:249mm;width:203mm;font-size:8px;line-height:1.6;color:var(--text);">
+    次回の活動予告やイベント情報などをここに入力してください。
+  </div>
+</div>
+</div>
+
+<!-- ================================================================
+  P5: スタッフ紹介
+================================================================ -->
+<div class="page-container" id="pc5">
+<div class="page" id="p5" style="background:white;">
+
+  <div class="section-bar" style="left:0;top:0;width:420mm;height:10mm;">
+    <span class="tf" contenteditable="true" style="color:white;font-size:12px;">スタッフ紹介  STAFF INTRODUCTION</span>
+  </div>
+
+  <!-- スタッフカード 6名（2列×3行） -->
+  <div style="position:absolute;left:5mm;top:13mm;width:410mm;
+              display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr);gap:5mm;
+              height:215mm;">
+    <!-- カード1〜6 -->
+    <div style="background:var(--cream);border-radius:6px;padding:4mm;display:flex;gap:3mm;align-items:flex-start;">
+      <div class="photo photo-oval" onclick="uploadPhoto(this)"
+        style="position:relative;width:25mm;height:30mm;min-width:25mm;border:2px solid var(--orange);">
+        <div class="photo-placeholder" style="font-size:8px">写真</div>
+      </div>
+      <div style="flex:1;">
+        <div class="tf" contenteditable="true" style="position:relative;font-size:10px;font-weight:bold;color:var(--text);">職員名1（よみがな）</div>
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;color:var(--green-dark);margin-bottom:1mm;">肩書き・部署</div>
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;line-height:1.5;color:var(--text);">職員からのメッセージをここに入力してください。</div>
+      </div>
+    </div>
+    <div style="background:var(--cream);border-radius:6px;padding:4mm;display:flex;gap:3mm;align-items:flex-start;">
+      <div class="photo photo-oval" onclick="uploadPhoto(this)"
+        style="position:relative;width:25mm;height:30mm;min-width:25mm;border:2px solid var(--orange);">
+        <div class="photo-placeholder" style="font-size:8px">写真</div>
+      </div>
+      <div style="flex:1;">
+        <div class="tf" contenteditable="true" style="position:relative;font-size:10px;font-weight:bold;color:var(--text);">職員名2（よみがな）</div>
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;color:var(--green-dark);margin-bottom:1mm;">肩書き・部署</div>
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;line-height:1.5;color:var(--text);">職員からのメッセージをここに入力してください。</div>
+      </div>
+    </div>
+    <div style="background:var(--cream);border-radius:6px;padding:4mm;display:flex;gap:3mm;align-items:flex-start;">
+      <div class="photo photo-oval" onclick="uploadPhoto(this)"
+        style="position:relative;width:25mm;height:30mm;min-width:25mm;border:2px solid var(--green-dark);">
+        <div class="photo-placeholder" style="font-size:8px">写真</div>
+      </div>
+      <div style="flex:1;">
+        <div class="tf" contenteditable="true" style="position:relative;font-size:10px;font-weight:bold;color:var(--text);">職員名3（よみがな）</div>
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;color:var(--green-dark);margin-bottom:1mm;">肩書き・部署</div>
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;line-height:1.5;color:var(--text);">職員からのメッセージをここに入力してください。</div>
+      </div>
+    </div>
+    <div style="background:var(--cream);border-radius:6px;padding:4mm;display:flex;gap:3mm;align-items:flex-start;">
+      <div class="photo photo-oval" onclick="uploadPhoto(this)"
+        style="position:relative;width:25mm;height:30mm;min-width:25mm;border:2px solid var(--orange);">
+        <div class="photo-placeholder" style="font-size:8px">写真</div>
+      </div>
+      <div style="flex:1;">
+        <div class="tf" contenteditable="true" style="position:relative;font-size:10px;font-weight:bold;color:var(--text);">職員名4（よみがな）</div>
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;color:var(--green-dark);margin-bottom:1mm;">肩書き・部署</div>
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;line-height:1.5;color:var(--text);">職員からのメッセージをここに入力してください。</div>
+      </div>
+    </div>
+    <div style="background:var(--cream);border-radius:6px;padding:4mm;display:flex;gap:3mm;align-items:flex-start;">
+      <div class="photo photo-oval" onclick="uploadPhoto(this)"
+        style="position:relative;width:25mm;height:30mm;min-width:25mm;border:2px solid var(--orange);">
+        <div class="photo-placeholder" style="font-size:8px">写真</div>
+      </div>
+      <div style="flex:1;">
+        <div class="tf" contenteditable="true" style="position:relative;font-size:10px;font-weight:bold;color:var(--text);">職員名5（よみがな）</div>
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;color:var(--green-dark);margin-bottom:1mm;">肩書き・部署</div>
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;line-height:1.5;color:var(--text);">職員からのメッセージをここに入力してください。</div>
+      </div>
+    </div>
+    <div style="background:var(--cream);border-radius:6px;padding:4mm;display:flex;gap:3mm;align-items:flex-start;">
+      <div class="photo photo-oval" onclick="uploadPhoto(this)"
+        style="position:relative;width:25mm;height:30mm;min-width:25mm;border:2px solid var(--green-dark);">
+        <div class="photo-placeholder" style="font-size:8px">写真</div>
+      </div>
+      <div style="flex:1;">
+        <div class="tf" contenteditable="true" style="position:relative;font-size:10px;font-weight:bold;color:var(--text);">職員名6（よみがな）</div>
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;color:var(--green-dark);margin-bottom:1mm;">肩書き・部署</div>
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;line-height:1.5;color:var(--text);">職員からのメッセージをここに入力してください。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 採用バナー -->
+  <div class="rect"
+    style="left:5mm;top:234mm;width:410mm;height:50mm;background:var(--green-dark);border-radius:6px;overflow:hidden;">
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:10mm;top:238mm;width:250mm;font-size:16px;font-weight:bold;color:white;">
+    採用情報  RECRUIT
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:10mm;top:252mm;width:250mm;font-size:9px;color:rgba(255,255,255,0.9);line-height:1.6;">
+    職員を募集しています。お気軽にお問い合わせください。<br>
+    TEL: 000-000-0000（担当: 採用担当者名）
+  </div>
+  <div class="photo" onclick="uploadPhoto(this)"
+    style="left:290mm;top:236mm;width:120mm;height:44mm;border-radius:4px;background:rgba(255,255,255,0.1);">
+    <div class="photo-placeholder" style="color:rgba(255,255,255,0.6);font-size:9px">採用バナー写真（任意）</div>
+  </div>
+</div>
+</div>
+
+<!-- ================================================================
+  P6: 地域活動・ボランティア
+================================================================ -->
+<div class="page-container" id="pc6">
+<div class="page" id="p6" style="background:white;">
+
+  <div class="section-bar" style="left:0;top:0;width:420mm;height:10mm;">
+    <span class="tf" contenteditable="true" style="color:white;font-size:12px;">地域活動・ボランティア  COMMUNITY</span>
+  </div>
+
+  <!-- 左ページ: 大写真 -->
+  <div class="photo" onclick="uploadPhoto(this)"
+    style="left:5mm;top:13mm;width:198mm;height:145mm;border-radius:8px;">
+    <div class="photo-placeholder"><div style="font-size:32px">🌿</div><div>地域活動メイン写真</div></div>
+  </div>
+
+  <!-- キャプション -->
+  <div class="tf" contenteditable="true"
+    style="left:5mm;top:161mm;width:198mm;font-size:8px;color:#666;">
+    写真キャプションをここに入力してください。（例: 〇月〇日、地域清掃活動の様子）
+  </div>
+
+  <!-- 活動説明テキスト -->
+  <div class="tf" contenteditable="true"
+    style="left:5mm;top:170mm;width:198mm;font-size:14px;font-weight:bold;color:var(--green-dark);">
+    地域活動報告
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:5mm;top:182mm;width:198mm;font-size:8.5px;line-height:1.7;color:var(--text);">
+    地域活動の報告テキストをここに入力してください。今月の活動内容や参加者の様子、
+    地域の方々との交流などについて記述します。
+  </div>
+
+  <!-- ページ中央の仕切り線 -->
+  <div class="rule" style="left:209mm;top:13mm;width:1mm;height:270mm;background:var(--border);"></div>
+
+  <!-- === 右ページ: 活動一覧 === -->
+  <div class="rect"
+    style="left:212mm;top:13mm;width:203mm;height:12mm;background:var(--orange);border-radius:3px;">
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:215mm;top:13.5mm;width:197mm;font-size:12px;font-weight:bold;color:white;">
+    今月の活動一覧
+  </div>
+
+  <!-- 活動リスト -->
+  <div style="position:absolute;left:212mm;top:30mm;width:203mm;">
+    <div style="margin-bottom:6mm;padding-bottom:6mm;border-bottom:1px solid var(--border);">
+      <div style="display:flex;gap:3mm;align-items:flex-start;">
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;color:var(--orange);font-weight:bold;min-width:20mm;">○月○日（○）</div>
+        <div>
+          <div class="tf" contenteditable="true" style="position:relative;font-size:10px;font-weight:bold;color:var(--text);">活動名・イベント名1</div>
+          <div class="tf" contenteditable="true" style="position:relative;font-size:8px;line-height:1.6;color:var(--text);">場所・詳細テキストをここに入力してください。</div>
+        </div>
+      </div>
+    </div>
+    <div style="margin-bottom:6mm;padding-bottom:6mm;border-bottom:1px solid var(--border);">
+      <div style="display:flex;gap:3mm;align-items:flex-start;">
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;color:var(--orange);font-weight:bold;min-width:20mm;">○月○日（○）</div>
+        <div>
+          <div class="tf" contenteditable="true" style="position:relative;font-size:10px;font-weight:bold;color:var(--text);">活動名・イベント名2</div>
+          <div class="tf" contenteditable="true" style="position:relative;font-size:8px;line-height:1.6;color:var(--text);">場所・詳細テキストをここに入力してください。</div>
+        </div>
+      </div>
+    </div>
+    <div style="margin-bottom:6mm;padding-bottom:6mm;border-bottom:1px solid var(--border);">
+      <div style="display:flex;gap:3mm;align-items:flex-start;">
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;color:var(--orange);font-weight:bold;min-width:20mm;">○月○日（○）</div>
+        <div>
+          <div class="tf" contenteditable="true" style="position:relative;font-size:10px;font-weight:bold;color:var(--text);">活動名・イベント名3</div>
+          <div class="tf" contenteditable="true" style="position:relative;font-size:8px;line-height:1.6;color:var(--text);">場所・詳細テキストをここに入力してください。</div>
+        </div>
+      </div>
+    </div>
+    <div style="margin-bottom:6mm;">
+      <div style="display:flex;gap:3mm;align-items:flex-start;">
+        <div class="tf" contenteditable="true" style="position:relative;font-size:8px;color:var(--orange);font-weight:bold;min-width:20mm;">○月○日（○）</div>
+        <div>
+          <div class="tf" contenteditable="true" style="position:relative;font-size:10px;font-weight:bold;color:var(--text);">活動名・イベント名4</div>
+          <div class="tf" contenteditable="true" style="position:relative;font-size:8px;line-height:1.6;color:var(--text);">場所・詳細テキストをここに入力してください。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ボランティア募集 -->
+  <div class="rect"
+    style="left:212mm;top:220mm;width:203mm;height:35mm;background:var(--green-light);border-radius:4px;border:1px solid var(--green-dark);">
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:215mm;top:222mm;width:197mm;font-size:10px;font-weight:bold;color:var(--green-dark);">
+    ボランティア募集中
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:215mm;top:233mm;width:197mm;font-size:8px;line-height:1.6;color:var(--text);">
+    地域の活動にご参加いただける方を募集しています。<br>
+    お問い合わせ: TEL 000-000-0000（地域連携担当）
+  </div>
+</div>
+</div>
+
+<!-- ================================================================
+  P7: お知らせ・行事予定
+================================================================ -->
+<div class="page-container" id="pc7">
+<div class="page" id="p7" style="background:white;">
+
+  <div class="section-bar" style="left:0;top:0;width:420mm;height:10mm;">
+    <span class="tf" contenteditable="true" style="color:white;font-size:12px;">お知らせ・行事予定  NEWS &amp; SCHEDULE</span>
+  </div>
+
+  <!-- === 左ページ: お知らせ3件 === -->
+  <!-- お知らせ1 -->
+  <div class="rect"
+    style="left:5mm;top:13mm;width:198mm;height:68mm;background:var(--cream);border:1px solid var(--border);border-radius:4px;">
+  </div>
+  <div class="rect"
+    style="left:5mm;top:13mm;width:198mm;height:10mm;background:var(--green-dark);border-radius:4px 4px 0 0;">
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:8mm;top:14mm;width:192mm;font-size:10px;font-weight:bold;color:white;">
+    お知らせ1のタイトルをここに入力
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:7mm;top:25mm;width:194mm;font-size:8.5px;line-height:1.7;color:var(--text);">
+    お知らせの本文テキストをここに入力してください。施設からの重要なお知らせ、
+    サービス変更、新しい取り組みなどを記載します。
+  </div>
+
+  <!-- お知らせ2 -->
+  <div class="rect"
+    style="left:5mm;top:84mm;width:198mm;height:68mm;background:var(--cream);border:1px solid var(--border);border-radius:4px;">
+  </div>
+  <div class="rect"
+    style="left:5mm;top:84mm;width:198mm;height:10mm;background:var(--orange);border-radius:4px 4px 0 0;">
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:8mm;top:85mm;width:192mm;font-size:10px;font-weight:bold;color:white;">
+    お知らせ2のタイトルをここに入力
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:7mm;top:96mm;width:194mm;font-size:8.5px;line-height:1.7;color:var(--text);">
+    お知らせ2の本文テキストをここに入力してください。
+    イベントや行事のご案内なども記載できます。
+  </div>
+
+  <!-- お知らせ3 -->
+  <div class="rect"
+    style="left:5mm;top:155mm;width:198mm;height:68mm;background:var(--cream);border:1px solid var(--border);border-radius:4px;">
+  </div>
+  <div class="rect"
+    style="left:5mm;top:155mm;width:198mm;height:10mm;background:var(--green-dark);border-radius:4px 4px 0 0;">
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:8mm;top:156mm;width:192mm;font-size:10px;font-weight:bold;color:white;">
+    お知らせ3のタイトルをここに入力
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:7mm;top:167mm;width:194mm;font-size:8.5px;line-height:1.7;color:var(--text);">
+    お知らせ3の本文テキストをここに入力してください。
+    施設からのご報告や地域連携についての情報などを記載します。
+  </div>
+
+  <!-- ページ中央の仕切り線 -->
+  <div class="rule" style="left:209mm;top:13mm;width:1mm;height:270mm;background:var(--border);"></div>
+
+  <!-- === 右ページ: 行事予定 === -->
+  <div class="rect"
+    style="left:212mm;top:13mm;width:203mm;height:12mm;background:var(--green-dark);border-radius:3px;">
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:215mm;top:13.5mm;width:197mm;font-size:12px;font-weight:bold;color:white;">
+    ○月の行事予定
+  </div>
+
+  <!-- 行事リスト（7項目） -->
+  <div style="position:absolute;left:212mm;top:30mm;width:203mm;">
+    <!-- 行事1 -->
+    <div style="display:flex;margin-bottom:5mm;">
+      <div class="rect"
+        style="position:relative;width:22mm;min-width:22mm;height:20mm;background:var(--orange);border-radius:3px;display:flex;align-items:center;justify-content:center;margin-right:4mm;">
+        <div class="tf" contenteditable="true" style="position:absolute;font-size:9px;font-weight:bold;color:white;top:50%;left:50%;transform:translate(-50%,-50%);width:100%;text-align:center;">1日（月）</div>
+      </div>
+      <div class="tf" contenteditable="true" style="position:relative;font-size:8.5px;line-height:1.5;color:var(--text);">
+        <b>行事・イベント名1</b><br>詳細や場所、参加方法などを入力
+      </div>
+    </div>
+    <div style="display:flex;margin-bottom:5mm;">
+      <div class="rect"
+        style="position:relative;width:22mm;min-width:22mm;height:20mm;background:var(--green-dark);border-radius:3px;display:flex;align-items:center;justify-content:center;margin-right:4mm;">
+        <div class="tf" contenteditable="true" style="position:absolute;font-size:9px;font-weight:bold;color:white;top:50%;left:50%;transform:translate(-50%,-50%);width:100%;text-align:center;">5日（金）</div>
+      </div>
+      <div class="tf" contenteditable="true" style="position:relative;font-size:8.5px;line-height:1.5;color:var(--text);">
+        <b>行事・イベント名2</b><br>詳細や場所、参加方法などを入力
+      </div>
+    </div>
+    <div style="display:flex;margin-bottom:5mm;">
+      <div class="rect"
+        style="position:relative;width:22mm;min-width:22mm;height:20mm;background:var(--orange);border-radius:3px;display:flex;align-items:center;justify-content:center;margin-right:4mm;">
+        <div class="tf" contenteditable="true" style="position:absolute;font-size:9px;font-weight:bold;color:white;top:50%;left:50%;transform:translate(-50%,-50%);width:100%;text-align:center;">10日（水）</div>
+      </div>
+      <div class="tf" contenteditable="true" style="position:relative;font-size:8.5px;line-height:1.5;color:var(--text);">
+        <b>行事・イベント名3</b><br>詳細や場所、参加方法などを入力
+      </div>
+    </div>
+    <div style="display:flex;margin-bottom:5mm;">
+      <div class="rect"
+        style="position:relative;width:22mm;min-width:22mm;height:20mm;background:var(--green-dark);border-radius:3px;display:flex;align-items:center;justify-content:center;margin-right:4mm;">
+        <div class="tf" contenteditable="true" style="position:absolute;font-size:9px;font-weight:bold;color:white;top:50%;left:50%;transform:translate(-50%,-50%);width:100%;text-align:center;">15日（月）</div>
+      </div>
+      <div class="tf" contenteditable="true" style="position:relative;font-size:8.5px;line-height:1.5;color:var(--text);">
+        <b>行事・イベント名4</b><br>詳細や場所、参加方法などを入力
+      </div>
+    </div>
+    <div style="display:flex;margin-bottom:5mm;">
+      <div class="rect"
+        style="position:relative;width:22mm;min-width:22mm;height:20mm;background:var(--orange);border-radius:3px;display:flex;align-items:center;justify-content:center;margin-right:4mm;">
+        <div class="tf" contenteditable="true" style="position:absolute;font-size:9px;font-weight:bold;color:white;top:50%;left:50%;transform:translate(-50%,-50%);width:100%;text-align:center;">20日（土）</div>
+      </div>
+      <div class="tf" contenteditable="true" style="position:relative;font-size:8.5px;line-height:1.5;color:var(--text);">
+        <b>行事・イベント名5</b><br>詳細や場所、参加方法などを入力
+      </div>
+    </div>
+    <div style="display:flex;margin-bottom:5mm;">
+      <div class="rect"
+        style="position:relative;width:22mm;min-width:22mm;height:20mm;background:var(--green-dark);border-radius:3px;display:flex;align-items:center;justify-content:center;margin-right:4mm;">
+        <div class="tf" contenteditable="true" style="position:absolute;font-size:9px;font-weight:bold;color:white;top:50%;left:50%;transform:translate(-50%,-50%);width:100%;text-align:center;">25日（木）</div>
+      </div>
+      <div class="tf" contenteditable="true" style="position:relative;font-size:8.5px;line-height:1.5;color:var(--text);">
+        <b>行事・イベント名6</b><br>詳細や場所、参加方法などを入力
+      </div>
+    </div>
+    <div style="display:flex;">
+      <div class="rect"
+        style="position:relative;width:22mm;min-width:22mm;height:20mm;background:var(--orange);border-radius:3px;display:flex;align-items:center;justify-content:center;margin-right:4mm;">
+        <div class="tf" contenteditable="true" style="position:absolute;font-size:9px;font-weight:bold;color:white;top:50%;left:50%;transform:translate(-50%,-50%);width:100%;text-align:center;">月末</div>
+      </div>
+      <div class="tf" contenteditable="true" style="position:relative;font-size:8.5px;line-height:1.5;color:var(--text);">
+        <b>月末行事・定例イベント</b><br>詳細や場所、参加方法などを入力
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ================================================================
+  P8: 裏表紙
+================================================================ -->
+<div class="page-container" id="pc8">
+<div class="page" id="p8" style="background:var(--green-dark);">
+
+  <!-- 裏表紙メイン写真（左） -->
+  <div class="photo" onclick="uploadPhoto(this)"
+    style="left:10mm;top:10mm;width:190mm;height:175mm;border-radius:10px;">
+    <div class="photo-placeholder"><div style="font-size:32px">🌸</div><div>裏表紙ビジュアル写真</div></div>
+  </div>
+
+  <!-- 右側コンテンツ -->
+  <!-- メインメッセージ -->
+  <div class="tf" contenteditable="true"
+    style="left:210mm;top:15mm;width:200mm;
+           font-size:32px;font-weight:bold;color:white;line-height:1.3;">
+    ありがとう
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:210mm;top:50mm;width:200mm;
+           font-size:18px;color:rgba(255,255,255,0.8);">
+    Thank You
+  </div>
+
+  <!-- オレンジのアクセント -->
+  <div class="rule" style="left:210mm;top:68mm;width:60mm;height:2mm;background:var(--orange);"></div>
+
+  <!-- メッセージ本文 -->
+  <div class="tf" contenteditable="true"
+    style="left:210mm;top:75mm;width:200mm;
+           font-size:9px;color:rgba(255,255,255,0.9);line-height:1.8;">
+    日頃よりまき福祉会の活動にご支援・ご協力いただき、
+    誠にありがとうございます。
+    これからも皆様と共に歩んでまいります。
+    どうぞよろしくお願いいたします。
+  </div>
+
+  <!-- 次号予告 -->
+  <div class="tf" contenteditable="true"
+    style="left:210mm;top:120mm;width:200mm;
+           font-size:10px;font-weight:bold;color:var(--orange);">
+    次号予告
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:210mm;top:132mm;width:200mm;font-size:9px;color:rgba(255,255,255,0.8);line-height:1.6;">
+    次号のテーマや特集内容をここに入力してください。
+    次号発行予定日もお知らせできます。
+  </div>
+
+  <!-- 編集後記・奥付エリア -->
+  <div class="rect"
+    style="left:10mm;top:194mm;width:400mm;height:90mm;background:rgba(255,255,255,0.1);border-radius:6px;">
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:14mm;top:197mm;width:200mm;
+           font-size:10px;font-weight:bold;color:white;">
+    編集後記
+  </div>
+  <div class="tf" contenteditable="true"
+    style="left:14mm;top:208mm;width:200mm;font-size:8px;line-height:1.7;color:rgba(255,255,255,0.85);">
+    knock vol.231 いかがでしたか？これからも皆様の笑顔をお届けできるよう、
+    スタッフ一同努力してまいります。次号もどうぞお楽しみに。
+  </div>
+
+  <!-- 奥付 -->
+  <div class="tf" contenteditable="true"
+    style="left:222mm;top:197mm;width:185mm;font-size:8px;line-height:1.8;color:rgba(255,255,255,0.75);">
+    <b>【奥付】</b><br>
+    発行: 社会福祉法人 まき福祉会<br>
+    発行日: 2025年秋号（vol.231）<br>
+    〒000-0000 住所をここに入力してください<br>
+    TEL: 000-000-0000　FAX: 000-000-0000<br>
+    https://www.maki-fukushikai.jp
+  </div>
+</div>
+</div>
+
+</div><!-- #editor-wrap -->
+
+<script>
+// ============================================================
+// ページ切り替え
+// ============================================================
+let currentPage = 1;
+const TOTAL_PAGES = 8;
+
+function goPage(n) {
+  document.getElementById('pc' + currentPage).classList.remove('active');
+  document.getElementById('tab' + currentPage).classList.remove('active');
+  currentPage = Math.max(1, Math.min(TOTAL_PAGES, n));
+  document.getElementById('pc' + currentPage).classList.add('active');
+  document.getElementById('tab' + currentPage).classList.add('active');
+  document.getElementById('page-indicator').textContent = currentPage + ' / ' + TOTAL_PAGES;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function prevPage() { goPage(currentPage - 1); }
+function nextPage() { goPage(currentPage + 1); }
+
+// キーボードショートカット
+document.addEventListener('keydown', e => {
+  if (document.activeElement.getAttribute('contenteditable') === 'true') return;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextPage();
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   prevPage();
+});
+
+// ============================================================
+// 写真差し替え
+// ============================================================
+function uploadPhoto(frame) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.style.display = 'none';
+  document.body.appendChild(input);
+
+  input.onchange = e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = r => {
+      frame.style.backgroundImage = `url(${r.result})`;
+      frame.classList.add('has-image');
+      const ph = frame.querySelector('.photo-placeholder');
+      if (ph) ph.style.display = 'none';
+      autoSave();
+    };
+    reader.readAsDataURL(file);
+    document.body.removeChild(input);
+  };
+
+  input.click();
+}
+
+// ============================================================
+// 保存 / 復元 / 書き出し / リセット
+// ============================================================
+const STORAGE_KEY = 'knock_editor_v1';
+
+function saveEdits() {
+  const data = { texts: {}, photos: {} };
+  document.querySelectorAll('[contenteditable="true"]').forEach((el, i) => {
+    data.texts[i] = el.innerHTML;
+  });
+  document.querySelectorAll('.photo').forEach((el, i) => {
+    data.photos[i] = el.style.backgroundImage || '';
+    data.photos['c' + i] = el.classList.contains('has-image') ? '1' : '';
+  });
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  const ind = document.getElementById('save-indicator');
+  if (ind) {
+    ind.textContent = '✓ 保存済み ' + new Date().toLocaleTimeString('ja-JP');
+    setTimeout(() => { ind.textContent = ''; }, 3000);
+  }
+}
+
+let _saveTimer;
+function autoSave() {
+  clearTimeout(_saveTimer);
+  _saveTimer = setTimeout(saveEdits, 800);
+}
+
+function restoreEdits() {
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if (!raw) return;
+  try {
+    const data = JSON.parse(raw);
+    document.querySelectorAll('[contenteditable="true"]').forEach((el, i) => {
+      if (data.texts[i] !== undefined) el.innerHTML = data.texts[i];
+    });
+    document.querySelectorAll('.photo').forEach((el, i) => {
+      if (data.photos[i]) {
+        el.style.backgroundImage = data.photos[i];
+        if (data.photos['c' + i] === '1') {
+          el.classList.add('has-image');
+          const ph = el.querySelector('.photo-placeholder');
+          if (ph) ph.style.display = 'none';
+        }
+      }
+    });
+    const ind = document.getElementById('save-indicator');
+    if (ind) {
+      ind.textContent = '↩ 前回の編集を復元';
+      setTimeout(() => { ind.textContent = ''; }, 3000);
+    }
+  } catch(e) { console.warn('restore failed', e); }
+}
+
+function resetEdits() {
+  if (!confirm('すべての編集内容を初期状態に戻します。よろしいですか？')) return;
+  localStorage.removeItem(STORAGE_KEY);
+  location.reload();
+}
+
+function exportHTML() {
+  // 現在の状態を確実に保存
+  saveEdits();
+
+  // document全体をディープコピーし、現在の編集内容をインライン化
+  const clone = document.documentElement.cloneNode(true);
+
+  const origTexts  = document.querySelectorAll('[contenteditable="true"]');
+  clone.querySelectorAll('[contenteditable="true"]').forEach((el, i) => {
+    if (origTexts[i]) el.innerHTML = origTexts[i].innerHTML;
+  });
+
+  const origPhotos = document.querySelectorAll('.photo');
+  clone.querySelectorAll('.photo').forEach((el, i) => {
+    if (!origPhotos[i]) return;
+    el.style.backgroundImage = origPhotos[i].style.backgroundImage;
+    if (origPhotos[i].classList.contains('has-image')) {
+      el.classList.add('has-image');
+      const ph = el.querySelector('.photo-placeholder');
+      if (ph) ph.style.display = 'none';
+    }
+  });
+
+  // 書き出したHTMLはlocalStorageが空でも内容が保持される
+  const html = '<!DOCTYPE html>\n' + clone.outerHTML;
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'knock_vol231_' + new Date().toISOString().slice(0,10) + '.html';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(a.href);
+}
+
+// ============================================================
+// URLで共有（LZ-String圧縮 → URLハッシュ）
+// ============================================================
+function shareURL() {
+  const data = {};
+  document.querySelectorAll('[contenteditable="true"]').forEach((el, i) => {
+    data[i] = el.innerHTML;
+  });
+  const compressed = LZString.compressToEncodedURIComponent(JSON.stringify(data));
+  const url = location.origin + location.pathname + '#s=' + compressed;
+
+  const ind = document.getElementById('save-indicator');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(() => {
+      if (ind) {
+        ind.textContent = '✓ URLをコピーしました';
+        setTimeout(() => { ind.textContent = ''; }, 3000);
+      }
+    });
+  } else {
+    // フォールバック: promptで表示
+    prompt('このURLをコピーしてデザイナーに送ってください:', url);
+  }
+}
+
+function restoreFromHash() {
+  const hash = location.hash.slice(1);
+  if (!hash) return false;
+  const params = new URLSearchParams(hash);
+  const s = params.get('s');
+  if (!s) return false;
+  try {
+    const data = JSON.parse(LZString.decompressFromEncodedURIComponent(s));
+    document.querySelectorAll('[contenteditable="true"]').forEach((el, i) => {
+      if (data[i] !== undefined) el.innerHTML = data[i];
+    });
+    const ind = document.getElementById('save-indicator');
+    if (ind) {
+      ind.textContent = '🔗 URLから復元しました';
+      setTimeout(() => { ind.textContent = ''; }, 4000);
+    }
+    return true;
+  } catch(e) { console.warn('hash restore failed', e); return false; }
+}
+
+// ============================================================
+// 初期化: 自動保存リスナー + 前回データ復元（URLハッシュ優先）
+// ============================================================
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('[contenteditable="true"]').forEach(el => {
+    el.addEventListener('input', autoSave);
+  });
+  // URLハッシュがあればそちらを優先、なければlocalStorageから復元
+  if (!restoreFromHash()) {
+    restoreEdits();
+  }
+});
+</script>
+
+</body>
+</html>
